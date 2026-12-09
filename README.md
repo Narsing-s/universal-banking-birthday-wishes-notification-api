@@ -208,6 +208,19 @@ The outbox table is required by the candidate scanner, notification worker, reco
 
 The dashboard source is `ui/index.html`; the copy packaged into the Mule application is `src/main/resources/site/index.html`. Keep both copies updated together. The quality-check workflow validates JavaScript syntax in both copies and checks that runtime API configuration can update the API base list.
 
+## Deployment safety defaults
+
+The CloudHub configuration sets `notifications.enabled: "false"` by default. While false:
+
+- The daily birthday candidate scanner does not query customers or create outbox records.
+- The minute-level notification worker does not claim or send queued notifications.
+- The manual birthday-run endpoint returns `enabled: false` and does not enqueue work.
+- SMTP/WhatsApp credentials may be configured, but they are not used for outbound birthday delivery.
+
+Keep this setting false during initial deployment. Before enabling, verify the DEV Snowflake schema, inspect `BANK_NOTIFICATION_OUTBOX` for existing `PENDING` or expired `CLAIMED` records, confirm intended recipients and obtain the relevant business approval. Enabling the property is a separate deliberate change; it is not part of deployment.
+
+The deployment workflow is manual-only and DEV-only. It deploys WEST, WESTB and EAST from one immutable artifact. It refuses to deploy unless the DEV GitHub Environment variable `CLOUDHUB_AVAILABLE_VCORES` is populated with the currently available vCore capacity and is sufficient for `3 × CLOUDHUB_REPLICAS × CLOUDHUB_VCORES`. This is a user-supplied capacity check, not a live Anypoint quota query.
+
 ## Scheduler Configuration
 
 The birthday candidate/outbox flow is scheduled daily at **09:00 AM Asia/Kolkata** using a cron expression. The notification worker polls the shared outbox every minute, and the reconciliation flow runs every five minutes. These are separate schedules with different responsibilities.
