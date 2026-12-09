@@ -1,4 +1,7 @@
 # CloudHub configuration template
+# Fail-closed: no birthday candidates are queued and no outbound messages are sent until explicitly enabled.
+notifications:
+  enabled: "false"
 # All sensitive values are supplied at runtime through CloudHub environment/application properties.
 # Do not put real credentials in this file.
 
