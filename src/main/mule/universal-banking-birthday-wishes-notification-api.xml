@@ -255,6 +255,7 @@ var total = (payload[0].TOTAL default 0) as Number
 	</flow>
 	<flow name="universal-banking-birthday-wishes-notification-api" doc:id="f1452827-76ca-4d4f-9234-79ae25f4b2f3">
         <scheduler doc:name="Birthday Outbox Scheduler"><scheduling-strategy><cron expression="0 0 9 * * ?" timeZone="Asia/Kolkata"/></scheduling-strategy></scheduler>
+        <choice doc:name="Notifications safety gate"><when expression="#[lower((p('notifications.enabled') default 'false') as String) == 'true']">
         <logger level="INFO" doc:name="Create birthday outbox" message='#["BIRTHDAY OUTBOX | region=" ++ (p("region.name") default "unknown") ++ " | sharedSnowflake=true"]'/>
         <snowflake:select doc:name="Select birthday candidates" config-ref="Snowflake_Config"><snowflake:sql><![CDATA[
 SELECT CUSTOMER_ID,FULLNAME,DATEOFBIRTH,MOBILENUMBER,BANKNAME,EMAIL,
@@ -281,6 +282,7 @@ bankName:payload.BANKNAME,mobileNumber:payload.MOBILENUMBER default ""
 }]]]></snowflake:input-parameters></snowflake:update>
         </foreach>
         <logger level="INFO" doc:name="Outbox scan complete" message="BIRTHDAY OUTBOX | candidate scan completed; workers will claim records independently."/>
+        <otherwise><logger level="WARN" doc:name="Notifications disabled" message="NOTIFICATIONS_DISABLED | delivery and candidate scheduling are disabled by configuration."/></otherwise></choice>
     </flow>
 
     <flow name="birthday-test-run-api" doc:name="Manual Birthday Test Trigger">
@@ -293,6 +295,7 @@ bankName:payload.BANKNAME,mobileNumber:payload.MOBILENUMBER default ""
                 }]]]></http:headers>
             </http:response>
         </http:listener>
+        <choice doc:name="Notifications safety gate"><when expression="#[lower((p('notifications.enabled') default 'false') as String) == 'true']">
         <logger level="INFO" doc:name="Manual birthday trigger" message='#[ "MANUAL BIRTHDAY RUN | region=" ++ (p("region.name") default "unknown") ++ " | buildSha=" ++ (p("build.sha") default "unknown") ]'/>
         <snowflake:select doc:name="Select today's birthday candidates" config-ref="Snowflake_Config">
             <snowflake:sql><![CDATA[
@@ -344,10 +347,17 @@ output application/json
             </ee:message>
         </ee:transform>
         <logger level="INFO" doc:name="Manual birthday run complete" message='#[ "MANUAL BIRTHDAY RUN COMPLETE | candidates=" ++ ((vars.candidateCount default 0) as String) ++ " | region=" ++ (p("region.name") default "unknown") ]'/>
+        </when>
+        <otherwise><ee:transform doc:name="Manual trigger disabled response"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{success:false, enabled:false, message:"Birthday notifications are disabled. No candidates were scanned or queued."}
+]]></ee:set-payload></ee:message></ee:transform></otherwise></choice>
     </flow>
 
     <flow name="birthday-notification-worker" doc:name="Shared Birthday Notification Worker">
         <scheduler doc:name="Worker Poller"><scheduling-strategy><fixed-frequency frequency="1" timeUnit="MINUTES"/></scheduling-strategy></scheduler>
+        <choice doc:name="Notifications safety gate"><when expression="#[lower((p('notifications.enabled') default 'false') as String) == 'true']">
         <set-variable variableName="workerId" value="#[uuid()]" doc:name="Worker identity"/>
         <snowflake:select doc:name="Load pending notification work" config-ref="Snowflake_Config"><snowflake:sql><![CDATA[
 SELECT NOTIFICATION_ID,CUSTOMER_ID,FULLNAME,EMAIL,BANKNAME,MOBILENUMBER,STATUS,ATTEMPT_COUNT
@@ -420,6 +430,7 @@ WHERE NOTIFICATION_ID=:notificationId AND OWNER=:owner
                 <otherwise><logger level="INFO" doc:name="Not current owner" message='#["NOTIFICATION | id=" ++ vars.correlationId ++ " | state=SKIPPED_NOT_OWNER"]'/></otherwise>
             </choice>
         </foreach>
+        <otherwise><logger level="WARN" doc:name="Notifications disabled" message="NOTIFICATIONS_DISABLED | delivery and candidate scheduling are disabled by configuration."/></otherwise></choice>
     </flow>
 
     <flow name="birthday-notification-reconciliation" doc:name="Reconcile sent notifications">
