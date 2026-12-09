@@ -1,9 +1,6 @@
 name: Mule CI/CD - Permission, Artifact Validation & Multi-Region Deployment
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       environment:
@@ -12,10 +9,6 @@ on:
         type: choice
         options:
           - dev
-          - qa
-          - sandbox
-          - prod
-          - all
         default: dev
 
 permissions:
@@ -23,8 +16,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: mule-cicd-${{ github.ref }}-${{ github.run_id }}
-  cancel-in-progress: true
+  group: mule-cicd-${{ github.repository }}-dev
+  cancel-in-progress: false
 
 jobs:
   permission-check:
@@ -58,7 +51,7 @@ jobs:
   source-preflight:
     name: 🔎 Source & Pipeline Preflight Verification
     runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'push' && 'dev' || inputs.environment == 'all' && 'dev' || inputs.environment }}
+    environment: dev
     needs: permission-check
     steps:
       - name: Checkout immutable source
@@ -121,9 +114,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(github.event_name == 'push' && '["dev"]' || inputs.environment == 'all' && '["dev","qa","sandbox","prod"]' || format('["{0}"]', inputs.environment)) }}
+        environment: ["dev"]
     environment: ${{ matrix.environment }}
     steps:
+      - name: Verify existing DEV CloudHub capacity for three regions
+        env:
+          CLOUDHUB_REPLICAS: ${{ secrets.CLOUDHUB_REPLICAS }}
+          CLOUDHUB_VCORES: ${{ secrets.CLOUDHUB_VCORES }}
+          CLOUDHUB_AVAILABLE_VCORES: ${{ vars.CLOUDHUB_AVAILABLE_VCORES }}
+        run: |
+          set -euo pipefail
+          [[ "${CLOUDHUB_REPLICAS}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::CLOUDHUB_REPLICAS must be a positive integer."; exit 1; }
+          [[ "${CLOUDHUB_VCORES}" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "::error::CLOUDHUB_VCORES must be a positive numeric value."; exit 1; }
+          [[ "${CLOUDHUB_AVAILABLE_VCORES}" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "::error::Set DEV environment variable CLOUDHUB_AVAILABLE_VCORES to the currently available vCores in Anypoint. Capacity is not assumed."; exit 1; }
+          required="$(awk -v r="${CLOUDHUB_REPLICAS}" -v v="${CLOUDHUB_VCORES}" 'BEGIN { printf "%.4f", 3*r*v }')"
+          awk -v need="${required}" -v have="${CLOUDHUB_AVAILABLE_VCORES}" 'BEGIN { if (have + 0 < need + 0) exit 1 }' || {
+            echo "::error::Insufficient existing DEV capacity: three regions require ${required} vCores; available ${CLOUDHUB_AVAILABLE_VCORES}. No deployment will start."
+            exit 1
+          }
+          echo "Existing DEV capacity check passed: required=${required}, available=${CLOUDHUB_AVAILABLE_VCORES} vCores."
+
       - name: Verify GitHub Environment secrets
         env:
           ANYPOINT_ORG_ID: ${{ secrets.ANYPOINT_ORG_ID }}
@@ -246,7 +256,7 @@ jobs:
           echo "::notice::${{ matrix.environment }} Connected App authentication successful."
 
   build-artifact:
-    environment: ${{ github.event_name == 'push' && 'dev' || inputs.environment == 'all' && 'dev' || inputs.environment }}
+    environment: dev
     name: 📦 Build & Package Mule Artifact
     runs-on: ubuntu-latest
     needs:
@@ -349,7 +359,7 @@ jobs:
           retention-days: 14
 
   artifact-check:
-    environment: ${{ inputs.environment == 'all' && 'dev' || inputs.environment }}
+    environment: dev
     name: 🧪 Artifact Validation
     runs-on: ubuntu-latest
     needs: build-artifact
@@ -390,7 +400,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(github.event_name == 'push' && '["dev"]' || inputs.environment == 'all' && '["dev","qa","sandbox","prod"]' || format('["{0}"]', inputs.environment)) }}
+        environment: ["dev"]
     name: 🌎 Deploy — WEST
     runs-on: ubuntu-latest
     needs: artifact-check
@@ -458,7 +468,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(github.event_name == 'push' && '["dev"]' || inputs.environment == 'all' && '["dev","qa","sandbox","prod"]' || format('["{0}"]', inputs.environment)) }}
+        environment: ["dev"]
     name: 🌎 Deploy — WESTB
     runs-on: ubuntu-latest
     needs: artifact-check
@@ -526,7 +536,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(github.event_name == 'push' && '["dev"]' || inputs.environment == 'all' && '["dev","qa","sandbox","prod"]' || format('["{0}"]', inputs.environment)) }}
+        environment: ["dev"]
     name: 🌎 Deploy — EAST
     runs-on: ubuntu-latest
     needs: artifact-check
@@ -598,7 +608,7 @@ jobs:
       - deploy-westb
       - deploy-east
     if: needs.deploy-west.result == 'success' && needs.deploy-westb.result == 'success' && needs.deploy-east.result == 'success'
-    environment: ${{ github.event_name == 'push' && 'dev' || inputs.environment == 'all' && 'dev' || inputs.environment }}
+    environment: dev
     steps:
       - name: Checkout
         uses: actions/checkout@v4
