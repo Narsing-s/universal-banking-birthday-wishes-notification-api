@@ -282,6 +282,7 @@ bankName:payload.BANKNAME,mobileNumber:payload.MOBILENUMBER default ""
 }]]]></snowflake:input-parameters></snowflake:update>
         </foreach>
         <logger level="INFO" doc:name="Outbox scan complete" message="BIRTHDAY OUTBOX | candidate scan completed; workers will claim records independently."/>
+        </when>
         <otherwise><logger level="WARN" doc:name="Notifications disabled" message="NOTIFICATIONS_DISABLED | delivery and candidate scheduling are disabled by configuration."/></otherwise></choice>
     </flow>
 
@@ -430,6 +431,7 @@ WHERE NOTIFICATION_ID=:notificationId AND OWNER=:owner
                 <otherwise><logger level="INFO" doc:name="Not current owner" message='#["NOTIFICATION | id=" ++ vars.correlationId ++ " | state=SKIPPED_NOT_OWNER"]'/></otherwise>
             </choice>
         </foreach>
+        </when>
         <otherwise><logger level="WARN" doc:name="Notifications disabled" message="NOTIFICATIONS_DISABLED | delivery and candidate scheduling are disabled by configuration."/></otherwise></choice>
     </flow>
 
